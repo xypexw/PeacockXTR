@@ -32,7 +32,6 @@ repositories {
 // version management
 ext {
     set('jjwtVersion', '0.11.5')
-    set('jacksonVersion', '2.15.2')
 }
 
 
@@ -52,8 +51,6 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-security'
     implementation "io.jsonwebtoken:jjwt-api:${jjwtVersion}"
     implementation 'org.springframework.boot:spring-boot-starter-amqp'
-    implementation 'org.springframework.boot:spring-boot-starter-amqp'
-    testImplementation 'org.springframework.amqp:spring-rabbit-test'
     testImplementation 'org.springframework.amqp:spring-rabbit-test'
     runtimeOnly "io.jsonwebtoken:jjwt-impl:${jjwtVersion}"
     runtimeOnly "io.jsonwebtoken:jjwt-jackson:${jjwtVersion}"
@@ -68,13 +65,13 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-data-jdbc'
     implementation 'org.springframework.boot:spring-boot-starter-data-redis'
     runtimeOnly 'com.mysql:mysql-connector-j'
-    implementation 'org.apache.commons:commons-pool2' // Cho Redis connection pool
+    implementation 'org.apache.commons:commons-pool2' // For Redis connection pool
 
 
     // -----------------------------------------------------------
     // 4. JSON & SERIALIZATION
     // -----------------------------------------------------------
-    implementation "com.fasterxml.jackson.module:jackson-module-blackbird:${jacksonVersion}"
+    implementation 'com.fasterxml.jackson.module:jackson-module-blackbird'
     implementation 'com.fasterxml.jackson.datatype:jackson-datatype-hibernate6'
 
 
