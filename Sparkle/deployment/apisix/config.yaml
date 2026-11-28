@@ -12,3 +12,5 @@ nginx_config:
   http:
     access_log: "logs/access.log"
     error_log: "logs/error.log"
+  envs:
+    - REDIS_PASSWORD

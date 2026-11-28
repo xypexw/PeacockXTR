@@ -38,8 +38,6 @@ services:
       dockerfile: Dockerfile
     container_name: peacock_xtr_app
     restart: unless-stopped
-    ports:
-      - "8080:8080"
     networks:
       - peacock_network
     depends_on:
@@ -60,6 +58,7 @@ services:
       - DB_PASSWORD=Long190105
       - REDIS_HOST=redis
       - REDIS_PORT=6379
+      - REDIS_PASSWORD=${REDIS_PASSWORD}
       - MINIO_ENDPOINT=http://minio:9000
       - MINIO_ACCESS_KEY=admin
       - MINIO_SECRET_KEY=password123
@@ -77,8 +76,6 @@ services:
       dockerfile: Dockerfile
     container_name: peacock_bff_app
     restart: unless-stopped
-    ports:
-      - "8081:8081"
     networks:
       - peacock_network
     depends_on:
@@ -90,14 +87,14 @@ services:
       - XTR_BASE_URL=http://peacock-app:8080
       - REDIS_HOST=redis
       - REDIS_PORT=6379
+      - REDIS_PASSWORD=${REDIS_PASSWORD}
 
   # Redis & Exporter
   redis:
     image: redis:alpine
     container_name: redis_server
     restart: always
-    ports:
-      - "6379:6379"
+    command: redis-server --requirepass ${REDIS_PASSWORD}
     networks:
       - peacock_network
 
@@ -113,6 +110,7 @@ services:
       - peacock_network
     environment:
       - REDIS_ADDR=redis://redis:6379
+      - REDIS_PASSWORD=${REDIS_PASSWORD}
 
   # Silo Server (Drop-in replacement for MinIO)
   minio:
@@ -174,16 +172,13 @@ services:
     ports:
       - "9080:9080"
       - "9180:9180"
+    environment:
+      - REDIS_PASSWORD=${REDIS_PASSWORD}
     networks:
       - peacock_network
     volumes:
       - ./apisix/config.yaml:/usr/local/apisix/conf/config.yaml
       - ./apisix/apisix.yaml:/usr/local/apisix/conf/apisix.yaml
-    logging:
-      driver: "json-file"
-      options:
-        max-size: "10m"
-        max-file: "3"
 
   # RabbitMQ
   rabbitmq:
