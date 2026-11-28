@@ -5,7 +5,6 @@ routes:
     uris:
       - "/api/auth/login"
       - "/api/auth/refresh"
-      - "/api/minio/webhook"
     priority: 10
     upstream_id: "spring-boot-upstream"
 
@@ -14,6 +13,7 @@ routes:
     name: "WebSocket-Endpoints"
     uris:
       - "/ws"
+      - "/ws-sockjs"
       - "/ws/*"
     priority: 8
     enable_websocket: true
@@ -53,7 +53,13 @@ routes:
 
                 local ok, conn_err = red:connect(redis_ip, 6379)
                 if not ok then return 500, {error = "Internal Gateway Error: Redis Conn"} end
-
+                
+                local redis_pass = os.getenv("REDIS_PASSWORD")
+                if redis_pass and redis_pass ~= "" then
+                    local auth_ok, auth_err = red:auth(redis_pass)
+                    if not auth_ok then return 500, {error = "Internal Gateway Error: Redis Auth"} end
+                end
+                
                 local redis_key = "peacockxt:session:token:" .. token
                 local user_id, r_err = red:get(redis_key)
                 red:set_keepalive(10000, 100)
@@ -77,6 +83,7 @@ routes:
         policy: "redis"
         redis_host: "redis"
         redis_port: 6379
+        redis_password: "$ENV://REDIS_PASSWORD"
         redis_timeout: 1000
 
   # ROUTE 4: DIRECT PROTECTED API (/api/* -> Auth + Rate Limit -> Spring Boot)
@@ -118,7 +125,13 @@ routes:
 
                 local ok, err = red:connect(redis_ip, 6379)
                 if not ok then return 500, {error = "Redis Connection Error"} end
-
+                
+                local redis_pass = os.getenv("REDIS_PASSWORD")
+                if redis_pass and redis_pass ~= "" then
+                    local auth_ok, auth_err = red:auth(redis_pass)
+                    if not auth_ok then return 500, {error = "Internal Gateway Error: Redis Auth"} end
+                end
+                
                 local session_key = "peacockxt:session:token:" .. token
                 local user_id, err = red:get(session_key)
                 red:set_keepalive(10000, 100)
@@ -142,6 +155,7 @@ routes:
         policy: "redis"
         redis_host: "redis"
         redis_port: 6379
+        redis_password: "$ENV://REDIS_PASSWORD"
         redis_timeout: 1000
 
 upstreams:
