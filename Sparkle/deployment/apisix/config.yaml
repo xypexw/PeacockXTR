@@ -10,6 +10,7 @@ apisix:
 nginx_config:
   error_log_level: "error"
   http:
+    client_max_body_size: 55m
     access_log: "logs/access.log"
     error_log: "logs/error.log"
   envs:

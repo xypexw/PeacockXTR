@@ -1,5 +1,24 @@
 routes:
-  # ROUTE 1: PUBLIC ENDPOINTS (Straight to Spring Boot, No Plugins)
+  # ROUTE 0: DEFENSE-IN-DEPTH DENY INTERNAL ENDPOINTS FROM PUBLIC GATEWAY
+  - id: "deny-internal-route"
+    name: "Deny-Internal-Endpoints"
+    uris:
+      - "/api/minio/*"
+      - "/actuator/*"
+      - "/swagger-ui/*"
+      - "/v3/api-docs/*"
+    priority: 100
+    upstream_id: "spring-boot-upstream"
+    plugins:
+      serverless-pre-function:
+        phase: "rewrite"
+        functions:
+          - |
+            return function(conf, ctx)
+                return 403, {error = "Forbidden"}
+            end
+
+  # ROUTE 1: PUBLIC AUTH ENDPOINTS (Straight to Spring Boot, IP Rate Limited)
   - id: "public-auth-route"
     name: "Public-Auth-Endpoints"
     uris:
@@ -7,6 +26,19 @@ routes:
       - "/api/auth/refresh"
     priority: 10
     upstream_id: "spring-boot-upstream"
+    plugins:
+      limit-count:
+        count: 20
+        time_window: 60
+        rejected_code: 429
+        rejected_msg: "Too Many Requests - Please slow down!"
+        key_type: "var"
+        key: "remote_addr"
+        policy: "redis"
+        redis_host: "redis"
+        redis_port: 6379
+        redis_password: "$ENV://REDIS_PASSWORD"
+        redis_timeout: 1000
 
   # ROUTE 2: WEBSOCKET TRAFFIC (Bypass Lua Auth + Enable WebSocket + Sticky)
   - id: "websocket-route"
@@ -18,6 +50,76 @@ routes:
     priority: 8
     enable_websocket: true
     upstream_id: "spring-boot-ws-upstream"
+
+  # ROUTE 5: MINIO PUBLIC BUCKET PROXY (GET/HEAD public webp + POST multipart policy upload; block PUT/DELETE)
+  - id: "minio-public-bucket-route"
+    name: "MinIO-Public-Bucket-Proxy"
+    uris:
+      - "/peacock-bucket-public"
+      - "/peacock-bucket-public/*"
+    methods:
+      - "GET"
+      - "HEAD"
+      - "POST"
+      - "OPTIONS"
+    priority: 6
+    upstream_id: "minio-upstream"
+    plugins:
+      client-control:
+        max_body_size: 6291456
+      cors:
+        allow_origins: "**"
+        allow_methods: "GET,HEAD,POST,OPTIONS"
+        allow_headers: "**"
+        expose_headers: "ETag"
+        max_age: 3600
+      limit-count:
+        count: 180
+        time_window: 60
+        rejected_code: 429
+        rejected_msg: "Too Many Requests - Please slow down!"
+        key_type: "var"
+        key: "remote_addr"
+        policy: "redis"
+        redis_host: "redis"
+        redis_port: 6379
+        redis_password: "$ENV://REDIS_PASSWORD"
+        redis_timeout: 1000
+
+  # ROUTE 6: MINIO PRIVATE BUCKET PROXY (Presigned GET/POST only; block PUT/DELETE)
+  - id: "minio-private-bucket-route"
+    name: "MinIO-Private-Bucket-Proxy"
+    uris:
+      - "/peacock-bucket-private"
+      - "/peacock-bucket-private/*"
+    methods:
+      - "GET"
+      - "HEAD"
+      - "POST"
+      - "OPTIONS"
+    priority: 6
+    upstream_id: "minio-upstream"
+    plugins:
+      client-control:
+        max_body_size: 57671680
+      cors:
+        allow_origins: "**"
+        allow_methods: "GET,HEAD,POST,OPTIONS"
+        allow_headers: "**"
+        expose_headers: "ETag"
+        max_age: 3600
+      limit-count:
+        count: 180
+        time_window: 60
+        rejected_code: 429
+        rejected_msg: "Too Many Requests - Please slow down!"
+        key_type: "var"
+        key: "remote_addr"
+        policy: "redis"
+        redis_host: "redis"
+        redis_port: 6379
+        redis_password: "$ENV://REDIS_PASSWORD"
+        redis_timeout: 1000
 
   # ROUTE 3: BFF PROTECTED TRAFFIC (/bff/* -> Auth + Rate Limit -> Xcelerator)
   - id: "bff-protected-route"
@@ -53,13 +155,13 @@ routes:
 
                 local ok, conn_err = red:connect(redis_ip, 6379)
                 if not ok then return 500, {error = "Internal Gateway Error: Redis Conn"} end
-                
+
                 local redis_pass = os.getenv("REDIS_PASSWORD")
                 if redis_pass and redis_pass ~= "" then
                     local auth_ok, auth_err = red:auth(redis_pass)
                     if not auth_ok then return 500, {error = "Internal Gateway Error: Redis Auth"} end
                 end
-                
+
                 local redis_key = "peacockxt:session:token:" .. token
                 local user_id, r_err = red:get(redis_key)
                 red:set_keepalive(10000, 100)
@@ -74,7 +176,7 @@ routes:
             end
 
       limit-count:
-        count: 60
+        count: 300
         time_window: 60
         rejected_code: 429
         rejected_msg: "Too Many Requests - Please slow down!"
@@ -86,16 +188,14 @@ routes:
         redis_password: "$ENV://REDIS_PASSWORD"
         redis_timeout: 1000
 
-  # ROUTE 4: DIRECT PROTECTED API (/api/* -> Auth + Rate Limit -> Spring Boot)
+  # ROUTE 4: DIRECT PROTECTED API (Strict Storage + WS Ticket Whitelist -> Spring Boot)
   - id: "protected-app-route"
     name: "Protected-Direct-API-Endpoints"
-    uri: "/api/*"
-    # To restrict access ONLY to the 2 Storage Controllers via Route 4:
-    # Delete the `uri: "/api/*"` line above and uncomment the 3 lines below:
-    # uris:
-    #   - "/api/v1/private-storage/*"
-    #   - "/api/v1/public-storage/*"
-    priority: 0
+    uris:
+      - "/api/v1/public-storage/*"
+      - "/api/v1/private-storage/*"
+      - "/api/v1/ws-ticket"
+    priority: 4
     upstream_id: "spring-boot-upstream"
     plugins:
       serverless-pre-function:
@@ -125,13 +225,13 @@ routes:
 
                 local ok, err = red:connect(redis_ip, 6379)
                 if not ok then return 500, {error = "Redis Connection Error"} end
-                
+
                 local redis_pass = os.getenv("REDIS_PASSWORD")
                 if redis_pass and redis_pass ~= "" then
                     local auth_ok, auth_err = red:auth(redis_pass)
                     if not auth_ok then return 500, {error = "Internal Gateway Error: Redis Auth"} end
                 end
-                
+
                 local session_key = "peacockxt:session:token:" .. token
                 local user_id, err = red:get(session_key)
                 red:set_keepalive(10000, 100)
@@ -141,6 +241,7 @@ routes:
                 end
 
                 core.request.set_header(ctx, "Authorization", nil)
+                core.request.set_header(ctx, "X-User-Role", nil)
                 core.request.set_header(ctx, "X-User-Id", tostring(user_id))
                 core.request.set_header(ctx, "Custom-User-Id", tostring(user_id))
             end
@@ -175,4 +276,11 @@ upstreams:
     nodes:
       "peacock-bff:8081": 1
     type: roundrobin
+
+  - id: "minio-upstream"
+    nodes:
+      "minio:9000": 1
+    type: roundrobin
+    pass_host: "rewrite"
+    upstream_host: "minio:9000"
 #END
