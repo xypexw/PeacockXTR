@@ -51,6 +51,7 @@ services:
         condition: service_started
     environment:
       - SPRING_PROFILES_ACTIVE=prod
+      - JAVA_TOOL_OPTIONS=-XX:InitialRAMPercentage=50.0 -XX:MaxRAMPercentage=75.0 -XX:+UseG1GC
       - DB_HOST=mysql
       - DB_PORT=3306
       - DB_NAME=peacockDb
@@ -62,12 +63,22 @@ services:
       - MINIO_ENDPOINT=http://minio:9000
       - MINIO_ACCESS_KEY=admin
       - MINIO_SECRET_KEY=password123
+      - MINIO_REGION=us-east-1
+      - MINIO_PUBLIC_BASE_URL=${MINIO_PUBLIC_BASE_URL:-}
+      - MINIO_WEBHOOK_SECRET=${MINIO_WEBHOOK_SECRET}
       - RABBITMQ_HOST=rabbitmq
       - RABBITMQ_PORT=5672
       - RABBITMQ_USER=admin
       - RABBITMQ_PASS=password123
     volumes:
       - peacock_logs:/var/log/peacock
+    deploy:
+      resources:
+        limits:
+          memory: 4G
+          cpus: '2.5'
+        reservations:
+          memory: 512M
 
   # Backend For Frontend (Xcelerator Go BFF)
   peacock-bff:
@@ -118,8 +129,8 @@ services:
     container_name: minio_server
     restart: always
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
     volumes:
       - minio_data:/data
     networks:
@@ -129,6 +140,7 @@ services:
       MINIO_ROOT_PASSWORD: "password123"
       MINIO_NOTIFY_WEBHOOK_ENABLE_backend_api: "on"
       MINIO_NOTIFY_WEBHOOK_ENDPOINT_backend_api: "http://peacock-app:8080/api/minio/webhook"
+      MINIO_NOTIFY_WEBHOOK_AUTH_TOKEN_backend_api: "Bearer ${MINIO_WEBHOOK_SECRET}"
       MINIO_NOTIFY_WEBHOOK_COMMENT_backend_api: "Allow offline startup"
       MINIO_NOTIFY_WEBHOOK_QUEUE_LIMIT_backend_api: "1000"
       MINIO_NOTIFY_WEBHOOK_QUEUE_DIR_backend_api: "/tmp/events"
@@ -157,10 +169,11 @@ services:
         mc mb myminio/peacock-bucket-public --ignore-existing;
         mc mb myminio/peacock-bucket-private --ignore-existing;
         mc anonymous set download myminio/peacock-bucket-public;
-        echo '[init] Seeding initial public assets...';
+        echo '[init] Seeding initial public assets (before webhook activation)...';
         mc mirror /seeds/public_bucket myminio/peacock-bucket-public;
-        echo '[init] Configuring webhook notification...';
+        echo '[init] Configuring webhook notifications on both buckets...';
         mc event add myminio/peacock-bucket-public arn:minio:sqs::backend_api:webhook --event put --ignore-existing;
+        mc event add myminio/peacock-bucket-private arn:minio:sqs::backend_api:webhook --event put --ignore-existing;
         echo '[init] Setup completed successfully!';
       "
 
